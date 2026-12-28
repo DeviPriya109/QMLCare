@@ -1,0 +1,47 @@
+name: qmlcare
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: qmlcare
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: qmlcare
+    volumes:
+      - db-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U qmlcare"]
+      interval: 3s
+      retries: 20
+
+  # Not reachable from outside: only the backend calls it.
+  trainer:
+    build: ./trainer
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request as r; r.urlopen('http://localhost:8001/health')"]
+      interval: 5s
+      retries: 20
+
+  backend:
+    build: ./backend
+    environment:
+      DATABASE_URL: jdbc:postgresql://db:5432/qmlcare
+      DATABASE_USER: qmlcare
+      DATABASE_PASSWORD: ${POSTGRES_PASSWORD}
+      COOKIE_SECURE: ${COOKIE_SECURE:-true}
+      TRAINER_URL: http://trainer:8001
+    depends_on:
+      db:
+        condition: service_healthy
+      trainer:
+        condition: service_healthy
+
+  web:
+    build: ./frontend
+    ports:
+      - "${WEB_PORT:-8086}:80"
+    depends_on:
+      - backend
+
+volumes:
+  db-data:
